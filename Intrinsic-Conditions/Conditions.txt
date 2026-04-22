@@ -1,0 +1,7 @@
+FunctionOne Line
+Fn::Equals Are these two values the same?
+Fn::Not Flip true to false or false to true
+Fn::And Are ALL conditions true? min condition 2 and max condition 10
+Fn::Or Is ANY ONE condition true? min condition 2 and max condition 10
+Fn::If If condition true → use A, else use B
+AWS::NoValue Skip/remove this property entirely

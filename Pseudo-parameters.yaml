@@ -1,0 +1,61 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Pseudo Parameters Simple Example
+
+Parameters:
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - prod
+      - dev
+Conditions:
+  IsProd: !Equals
+    - !Ref Environment
+    - prod
+Resources:
+  S3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      # AWS::Region + AWS::AccountId → unique bucket name
+      BucketName: !Sub '${Environment}-${AWS::Region}-${AWS::AccountId}-bucket'
+
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+
+      # AWS::NoValue → skip versioning in dev
+      VersioningConfiguration: !If
+        - IsProd
+        - Status: Enabled
+        - !Ref AWS::NoValue
+
+      Tags:
+        - Key: Name
+          Value: !Sub '${Environment}-${AWS::Region}-bucket'
+        - Key: AccountId
+          Value: !Sub '${AWS::AccountId}'   # ✅ AWS::AccountId
+        - Key: Region
+          Value: !Sub '${AWS::Region}'      # ✅ AWS::Region
+        - Key: StackName
+          Value: !Sub '${AWS::StackName}'   # ✅ AWS::StackName
+        - Key: ManagedBy
+          Value: CloudFormation
+
+Outputs:
+
+  BucketName:
+    Value: !Ref S3Bucket
+
+  AccountId:
+    Value: !Sub '${AWS::AccountId}'         # ✅ AWS::AccountId
+  Region:
+    Value: !Sub '${AWS::Region}'            # ✅ AWS::Region
+  StackName:
+    Value: !Sub '${AWS::StackName}'         # ✅ AWS::StackName
+  StackId:
+    Value: !Sub '${AWS::StackId}'           # ✅ AWS::StackId
+  Partition:
+    Value: !Sub '${AWS::Partition}'         # ✅ AWS::Partition
+  URLSuffix:
+    Value: !Sub '${AWS::URLSuffix}'         # ✅ AWS::URLSuffix

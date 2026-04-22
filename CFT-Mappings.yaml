@@ -1,0 +1,55 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: 'This is for Mapping the paramter'
+Parameters:
+  Environment:
+    Type: String
+    AllowedValues:
+      - DEV
+      - MOD
+      - PROD
+Mappings:
+  Typemap:
+    DEV:
+      InstanceType: "t3.micro"
+      name: DEV
+    MOD:
+      InstanceType: "t3.small"
+      name: MOD
+    PROD:
+      InstanceType: "c7i-flex.large"
+      name: PROD
+  Keymap:
+    DEV:
+      name: firstkeypair
+    MOD:
+      name: firstkeypair
+    PROD:
+      name: firstkeypair
+Resources:
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+      ImageId: ami-05d2d839d4f73aafb
+      InstanceType: !FindInMap [Typemap, !Ref Environment, InstanceType]
+      KeyName: !FindInMap [Keymap, !Ref Environment, name]
+      Tags:
+        - Key: "Name"
+          Value: !FindInMap [Typemap, !Ref Environment, name]
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          SubnetId: subnet-05d28817bd9700387
+          GroupSet:
+            - sg-0848d7b2a2de4ae67
+          AssociatePublicIpAddress: true
+Outputs:
+  InstanceId:
+    Description: 'ID of the created EC2 instance.'
+    Value: !Ref EC2Instance
+    Export:
+      Name: !Sub '${AWS::StackName}-InstanceId'
+
+  PublicIP:
+    Description: 'Public IP address of the instance (if assigned).'
+    Value: !GetAtt EC2Instance.PublicIp
+    Export:
+      Name: !Sub '${AWS::StackName}-PublicIP'

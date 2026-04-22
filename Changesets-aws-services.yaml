@@ -1,0 +1,71 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Base Stack v1.0 - S3 + SNS + SQS
+
+Parameters:
+
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - prod
+      - dev
+
+Resources:
+
+  S3Bucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub '${Environment}-${AWS::Region}-surya-bucket'
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: DeployedRegion
+          Value: !Sub '${AWS::Region}'
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: Version
+          Value: "1.0"
+
+  SNSTopic:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: !Sub '${Environment}-${AWS::Region}-surya-topic'
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: DeployedRegion
+          Value: !Sub '${AWS::Region}'
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: Version
+          Value: "1.0"
+
+  SQSQueue:
+    Type: AWS::SQS::Queue
+    Properties:
+      QueueName: !Sub '${Environment}-${AWS::Region}-surya-queue'
+      Tags:
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: DeployedRegion
+          Value: !Sub '${AWS::Region}'
+        - Key: ManagedBy
+          Value: CloudFormation
+        - Key: Version
+          Value: "1.0"
+
+Outputs:
+  BucketName:
+    Value: !Ref S3Bucket
+    Export:
+      Name: !Sub '${AWS::StackName}-BucketName'
+
+  SNSTopicArn:
+    Value: !Ref SNSTopic
+    Export:
+      Name: !Sub '${AWS::StackName}-SNSTopicArn'
+
+  SQSQueueUrl:
+    Value: !Ref SQSQueue
+    Export:
+      Name: !Sub '${AWS::StackName}-SQSQueueUrl'

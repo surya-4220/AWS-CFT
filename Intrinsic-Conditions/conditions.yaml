@@ -1,0 +1,217 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Free Tier EC2 CFT with all Condition functions covered
+
+# ──────────────────────────────────────────
+# PARAMETERS
+# ──────────────────────────────────────────
+Parameters:
+
+  Environment:
+    Type: String
+    Default: dev
+    AllowedValues:
+      - prod
+      - dev
+    Description: Deployment environment
+
+  InstanceType:
+    Type: String
+    Default: t2.micro
+    AllowedValues:
+      - t2.micro                        # free tier
+      - t3.micro                        # slightly better
+    Description: EC2 instance type
+
+  AWSRegion:
+    Type: String
+    Default: ap-south-1
+    AllowedValues:
+      - ap-south-1                      # Mumbai
+      - us-east-1                       # N. Virginia
+    Description: Target AWS region
+
+  AvailabilityZone:
+    Type: String
+    Default: ap-south-1a
+    AllowedValues:
+      - ap-south-1a
+      - ap-south-1b
+      - us-east-1a
+      - us-east-1b
+    Description: Availability Zone for the instance
+
+  KeyPairName:
+    Type: AWS::EC2::KeyPair::KeyName
+    Description: EC2 Key Pair for SSH access
+
+  SubnetId:
+    Type: AWS::EC2::Subnet::Id
+    Description: Subnet to launch instance in
+
+  SecurityGroupId:
+    Type: AWS::EC2::SecurityGroup::Id
+    Description: Security group for the instance
+
+# ──────────────────────────────────────────
+# CONDITIONS
+# ──────────────────────────────────────────
+Conditions:
+
+  # Fn::Equals — is environment prod?
+  IsProd: !Equals
+    - !Ref Environment
+    - prod
+
+  # Fn::Equals — is instance type t3.micro?
+  IsT3: !Equals
+    - !Ref InstanceType
+    - t3.micro
+
+  # Fn::Equals — is region Mumbai?
+  IsMumbai: !Equals
+    - !Ref AWSRegion
+    - ap-south-1
+
+  # Fn::Not — is it dev?
+  IsDev: !Not
+    - !Condition IsProd
+
+  # Fn::And — prod AND t3.micro?
+  # both conditions must be true to get larger storage
+  IsProdWithT3: !And
+    - !Condition IsProd
+    - !Condition IsT3
+
+  # Fn::Or — prod OR Mumbai?
+  # either condition true → encrypt the volume
+  NeedsEncryption: !Or
+    - !Condition IsProd
+    - !Condition IsMumbai
+
+# ──────────────────────────────────────────
+# RESOURCES
+# ──────────────────────────────────────────
+Resources:
+
+  EC2Instance:
+    Type: AWS::EC2::Instance
+    Properties:
+
+      # Fn::If — AMI based on region
+      ImageId: !If
+        - IsMumbai
+        - ami-05d2d839d4f73aafb          # Amazon Linux 2023 ap-south-1
+        - ami-0c02fb55956c7d316          # Amazon Linux 2023 us-east-1
+
+      # Referred directly from parameter
+      InstanceType: !Ref InstanceType
+
+      KeyName: !Ref KeyPairName
+
+      # Fn::If — AZ from parameter
+      AvailabilityZone: !Ref AvailabilityZone
+
+      NetworkInterfaces:
+        - DeviceIndex: "0"
+          SubnetId: !Ref SubnetId
+          GroupSet:
+            - !Ref SecurityGroupId
+          # Fn::If — public IP only for dev
+          AssociatePublicIpAddress: !If
+            - IsDev
+            - true                       # dev → public IP
+            - false                      # prod → private only
+
+      BlockDeviceMappings:
+        - DeviceName: /dev/xvda
+          Ebs:
+            # Fn::And used here
+            # IsProdWithT3 = prod AND t3.micro → give 20GB
+            # prod + t2    → 15GB
+            # dev          → 8GB
+            VolumeSize: !If
+              - IsProdWithT3
+              - 20                       # prod + t3 → 20GB  (Fn::And)
+              - !If
+                - IsProd
+                - 15                     # prod + t2 → 15GB
+                - 8                      # dev → 8GB free tier
+
+            VolumeType: gp2              # ✅ free tier eligible
+
+            # Fn::Or used here
+            # NeedsEncryption = prod OR Mumbai → encrypt
+            Encrypted: !If
+              - NeedsEncryption
+              - true                     # prod OR mumbai → encrypted  (Fn::Or)
+              - false                    # dev outside mumbai → not encrypted
+
+            DeleteOnTermination: !If
+              - IsProd
+              - false                    # prod → retain volume
+              - true                     # dev → delete on termination
+
+      Tags:
+        - Key: Name
+          Value: !Sub '${Environment}-ec2-instance'
+        - Key: Environment
+          Value: !Ref Environment
+        - Key: InstanceType
+          Value: !Ref InstanceType
+        - Key: Region
+          Value: !Ref AWSRegion
+        - Key: AvailabilityZone
+          Value: !Ref AvailabilityZone
+        - Key: ManagedBy
+          Value: CloudFormation
+
+# ──────────────────────────────────────────
+# OUTPUTS
+# ──────────────────────────────────────────
+Outputs:
+
+  InstanceId:
+    Description: EC2 Instance ID
+    Value: !Ref EC2Instance
+    Export:
+      Name: !Sub '${AWS::StackName}-InstanceId'
+
+  PrivateIP:
+    Description: Private IP of instance
+    Value: !GetAtt EC2Instance.PrivateIp
+    Export:
+      Name: !Sub '${AWS::StackName}-PrivateIP'
+
+  PublicIP:
+    Description: Public IP dev only
+    Value: !If
+      - IsDev
+      - !GetAtt EC2Instance.PublicIp     # dev → show public IP
+      - "No Public IP — Private only"    # prod → no public IP
+
+  EncryptionStatus:
+    Description: Volume encryption status
+    Value: !If
+      - NeedsEncryption
+      - "Encrypted — prod or Mumbai triggered it"
+      - "Not Encrypted — dev outside Mumbai"
+
+  StorageSize:
+    Description: Root volume size allocated
+    Value: !If
+      - IsProdWithT3
+      - "20GB — prod + t3.micro"
+      - !If
+        - IsProd
+        - "15GB — prod + t2.micro"
+        - "8GB — dev"
+
+
+#All possible combinations
+#Environment	InstanceType	Region	PublicIP	VolumeSize	Encrypted
+#dev	t2.micro	ap-south-1	✅ Yes	8GB	✅ Yes (Mumbai)
+#dev	t2.micro	us-east-1	✅ Yes	8GB	❌ No
+#dev	t3.micro	ap-south-1	✅ Yes	8GB	✅ Yes (Mumbai)
+#prod	t2.micro	ap-south-1	❌ No	15GB	✅ Yes (prod)
+#prod	t3.micro	ap-south-1	❌ No	20GB	✅ Yes (prod)
+#prod	t3.micro	us-east-1	❌ No	20GB	✅ Yes (prod)  
